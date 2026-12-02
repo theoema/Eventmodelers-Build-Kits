@@ -473,6 +473,10 @@ function maskSecret(value) {
 // for later prompts, leaving the next one waiting on a stream that already ended.
 let sharedRl = null;
 let sharedRlLines = null;
+// Set once stdin has ended (a background job, `< /dev/null`, piped input that ran out). From then
+// on every prompt() resolves at once with '', so a caller that asks again on an empty answer must
+// check this, or it loops at full CPU without ever yielding to the event loop.
+let stdinEnded = false;
 function getSharedRl() {
   if (!sharedRl) {
     sharedRl = createInterface({ input: process.stdin, output: process.stdout });
@@ -534,6 +538,7 @@ async function prompt(question = '') {
   process.stdin.resume();
   if (question) process.stdout.write(question);
   const { value, done } = await sharedRlLines.next();
+  if (done) stdinEnded = true;
   return (done ? '' : value).trim();
 }
 
@@ -545,6 +550,7 @@ async function promptPasteBlock() {
   const lines = [];
   while (lines.length < 20) {
     const line = await prompt();
+    if (stdinEnded) break; // nothing more can arrive; parse whatever came before the end
     if (line.trim() === '') {
       if (lines.length > 0) break;
       continue;
